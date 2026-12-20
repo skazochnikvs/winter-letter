@@ -18,8 +18,17 @@ html,body{overflow:visible;height:auto;overflow-anchor:none}
 #pages svg{pointer-events:none}
 #bar{position:fixed;bottom:0;padding:6px 0 max(12px,env(safe-area-inset-bottom))}
 #bar button{min-height:44px}
-#lines svg{height:auto}
-#lines svg.waiting{display:none}
+#lines{display:flow-root;line-height:0;text-size-adjust:none;-webkit-text-size-adjust:none}
+#lines .inkrow{display:block;position:relative;box-sizing:border-box;overflow:hidden;contain:layout paint}
+#lines .inkrow svg{position:absolute;inset:0;display:block;width:100%;height:100%;margin:0;overflow:hidden}
+#lines .waiting{display:none}
+#reader.finished{padding-bottom:0}
+#reader.finished #bar{position:relative;inset:auto;transform:none;margin:0 auto;width:100%}
+#reader.finished:before{bottom:75px}
+#reader.finished #pages{padding-bottom:54px}
+#reader.finished #progress{display:none}
+#reader.finished #pause{font-size:15px}
+#bottom{display:none!important}
 </style>
 <canvas id="night"></canvas><canvas id="snow"></canvas>
 <main id="front"><div>
@@ -137,17 +146,18 @@ let message=text,rows=[],i=0,j=0,offset=0,done=false,paused=true,rate=.5,normal=
 const pane=document.scrollingElement||document.documentElement;
 function follow(row,final=false){
  const r=row.getBoundingClientRect(),edge=Math.min(innerHeight,$('bar').getBoundingClientRect().top);
- if(final)window.scrollTo(0,pane.scrollHeight);
+ if(final){window.scrollTo(0,pane.scrollHeight);requestAnimationFrame(()=>{if(done&&!$('reader').hidden)window.scrollTo(0,pane.scrollHeight)})}
  else if(r.bottom>edge-42||r.top<0)window.scrollBy(0,r.bottom-edge+Math.min(132,edge*.32))
 }
-function reveal(row){row.classList.remove('waiting');row.style.visibility='visible'}
+function reveal(row){row.parentElement.classList.remove('waiting');row.style.visibility='visible'}
 function hold(){if(!paused&&!done&&!$('reader').hidden)$('pause').click()}
 let touchStart=0;
 $('pages').addEventListener('touchstart',e=>{touchStart=e.touches[0].clientY},{passive:true});
 $('pages').addEventListener('touchmove',e=>{if(e.touches[0].clientY>touchStart+12)hold()},{passive:true});
 window.addEventListener('wheel',e=>{if(e.deltaY<0)hold()},{passive:true});
 function fill(){
- const box=$('lines'),limit=box.clientWidth/(innerWidth<380?1.06:innerWidth<550?1.16:1.38);
+ const box=$('lines'),scale=innerWidth<380?1.06:innerWidth<550?1.16:1.38,limit=box.clientWidth/scale;
+ const step=Math.ceil(39*scale),rowWidth=box.clientWidth;
  rows=[];box.replaceChildren();$('plain').replaceChildren();
  const blocks=message.split('\n\n');
  blocks.forEach((p,k)=>{
@@ -157,10 +167,13 @@ function fill(){
  let svg=document.createElementNS('http://www.w3.org/2000/svg','svg');
  svg.setAttribute('viewBox','0 -12 '+limit+' 39');svg.setAttribute('class',final?'end':'');
  svg.innerHTML=script(line,final?(limit-width(line))/2+2:3,rows.length*5);
- svg.classList.add('waiting');svg.setAttribute('aria-label',line);box.append(svg);rows.push(svg);line=''
+ const holder=document.createElement('div');
+ holder.className='inkrow waiting';holder.style.height=step+'px';
+ svg.setAttribute('width',rowWidth);svg.setAttribute('height',step);
+ svg.setAttribute('aria-label',line);holder.append(svg);box.append(holder);rows.push(svg);line=''
  }
  for(let w of p.split(' ')){if(line&&width(line+' '+w)>limit-8)row();line+=(line?' ':'')+w}
- if(line)row();rows[rows.length-1].style.marginBottom='14px'
+ if(line)row();rows[rows.length-1].parentElement.style.marginBottom='14px'
  })
 }
 function ready(){
@@ -180,9 +193,15 @@ function tick(t){try{drawTick(t)}catch(e){window.plainLetter()}}function drawTic
  $('progress').style.width=100*i/rows.length+'%';if(!done)raf=requestAnimationFrame(tick)
 }
 function finish(){
- paused=done=true;cancelAnimationFrame(raf);hide('bottom',false);hide('speed');hide('all');$('pause').textContent='Повторить анимацию';$('progress').style.width='100%';
+ paused=done=true;cancelAnimationFrame(raf);$('reader').classList.add('finished');hide('speed');hide('all');$('pause').textContent='Повторить анимацию';$('progress').style.width='100%';
  for(let row of rows){reveal(row);for(let p of row.children)p.removeAttribute('style')}
-}function start(){pane.scrollTop=0;oldWidth=innerWidth;
+ if(!normal){
+  const tail=rows[rows.length-1].getBoundingClientRect(),bar=$('bar').getBoundingClientRect();
+  if(tail.bottom>bar.top||tail.height<1||bar.bottom+scrollY>pane.scrollHeight+2){
+   normal=true;hide('lines');hide('plain',false);$('font').textContent='Рукописный шрифт'
+  }
+ }
+}function start(){$('reader').classList.remove('finished');pane.scrollTop=0;oldWidth=innerWidth;
  cancelAnimationFrame(raf);hide('front');hide('reader',false);pane.scrollTop=0;scrollTo(0,0);
  normal=done=paused=false;i=j=offset=0;hide('plain');hide('lines',false);hide('bottom');hide('speed',false);hide('all',false);$('pause').textContent='Пауза';$('font').textContent='Обычный шрифт';$('progress').style.width='0';fill();
  if(reduced){finish();return}ready();last=performance.now();raf=requestAnimationFrame(tick)
@@ -190,8 +209,8 @@ function finish(){
 $('pause').onclick=()=>{if(done){start();return}paused=!paused;$('pause').textContent=paused?'Продолжить':'Пауза';if(paused)cancelAnimationFrame(raf);else{last=performance.now();raf=requestAnimationFrame(tick)}};
 $('speed').onclick=()=>{rate=rate===1?2:rate===2?4:rate===4?.5:1;$('speed').textContent=String(rate).replace('.',',')+'×'};
 
-$('all').onclick=()=>{finish();};
-$('font').onclick=()=>{let ratio=pane.scrollTop/pane.scrollHeight;finish();normal=!normal;hide('lines',normal);hide('plain',!normal);$('font').textContent=normal?'Рукописный шрифт':'Обычный шрифт';pane.scrollTop=ratio*pane.scrollHeight};
+$('all').onclick=()=>{const y=scrollY;finish();scrollTo(0,y)};
+$('font').onclick=()=>{let ratio=pane.scrollTop/pane.scrollHeight,next=!normal;finish();normal=next;hide('lines',normal);hide('plain',!normal);$('font').textContent=normal?'Рукописный шрифт':'Обычный шрифт';pane.scrollTop=ratio*pane.scrollHeight};
 let oldWidth=innerWidth;
 addEventListener('resize',()=>{
  if($('reader').hidden||normal){oldWidth=innerWidth;return}
