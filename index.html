@@ -11,16 +11,15 @@
 #bottom{padding-bottom:32px}
 html,body{overflow-y:visible;max-height:none}
 
-#reader{position:fixed;inset:0;display:flex;flex-direction:column;min-height:0;height:100%;height:100dvh;padding:0;overflow:hidden}
-#reader:before{bottom:86px}
-#pages{flex:1 1 0;min-height:0;overflow-y:auto;overflow-x:hidden;touch-action:pan-y pinch-zoom;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;padding:8px 0 96px;overflow-anchor:none}
-#bar{position:relative;left:auto;bottom:auto;transform:none;width:100%;flex:none;padding:6px 0 max(8px,env(safe-area-inset-bottom))}
-#bar button{font-size:clamp(12px,3.55vw,16px);padding:0 4px;min-height:44px}
-#ending{padding:10px 8% 30px;font:21px/1.53 Georgia,serif}
-#ending p:nth-last-child(-n+3){text-align:center;color:#94393c}
-#ending p:last-child{font-style:italic;font-size:1.15em}
-#ending h2{text-align:center;font:italic 24px Georgia;color:#82572b}
+html,body{overflow:visible;height:auto;overflow-anchor:none}
+#reader{position:relative;height:auto;overflow:visible;padding-bottom:calc(145px + env(safe-area-inset-bottom,0px))}
+#reader:before{bottom:100px}
+#pages{padding-top:8px;touch-action:pan-y pinch-zoom}
 #pages svg{pointer-events:none}
+#bar{position:fixed;bottom:0;padding:6px 0 max(12px,env(safe-area-inset-bottom))}
+#bar button{min-height:44px}
+#lines svg{height:auto}
+#lines svg.waiting{display:none}
 </style>
 <canvas id="night"></canvas><canvas id="snow"></canvas>
 <main id="front"><div>
@@ -35,7 +34,7 @@ html,body{overflow-y:visible;max-height:none}
 
 <div id="lines" aria-hidden="true"></div><div id="plain" hidden></div><div id="bottom" hidden>✧</div>
 
-</div><section id="ending" hidden></section></div><nav id="bar"><span id="progress"></span><button id="pause">Пауза</button><button id="speed">0,5×</button><button id="all">Прочитать всё</button><button id="jump">Финал</button></nav></article>
+</div></div><nav id="bar"><span id="progress"></span><button id="pause">Пауза</button><button id="speed">0,5×</button><button id="all">Прочитать всё</button></nav></article>
 <script>
 (function(){
 var el=function(id){return document.getElementById(id)},btn=el('open'),note=el('notice'),msg='',busy=false,waiting=false,timer,attempt=0;
@@ -44,19 +43,6 @@ window.plainLetter=function(){
 clearTimeout(timer);el('reader').hidden=true;el('front').hidden=true;el('snack').hidden=true;el('copy').textContent=msg;el('basic').hidden=false;window.scrollTo(0,0)
 };
 var start;
-var pane=el('pages'),end=el('ending'),jump=el('jump'),saved=0;
-window.resetEnding=function(){
- end.hidden=true;el('whole').hidden=false;jump.textContent='Финал';el('pause').hidden=false
-};
-jump.onclick=function(){
- if(!end.hidden){resetEnding();pane.scrollTop=saved;return}
- saved=pane.scrollTop;
- if(!el('all').hidden)el('all').click();
- el('whole').hidden=true;el('pause').hidden=true;
- end.replaceChildren();
- msg.split('\n\n').slice(-7).forEach(function(s){var p=document.createElement('p');p.textContent=s;end.append(p)});
- end.hidden=false;jump.textContent='Вернуться к письму';pane.scrollTop=0;
-};
 function show(){
 clearTimeout(timer);el('snack').hidden=true;
 try{if(!start&&window.prepareLetter)start=window.prepareLetter(msg);if(start)start();else window.plainLetter()}catch(e){window.plainLetter()}
@@ -148,7 +134,18 @@ const reduced=window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').
 $('name').innerHTML='<svg viewBox="-12 -20 219 52" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" aria-label="С Новым годом!"><path stroke-width=".66" d="M12 -3C25 -17 -11 -18 -8 -6C-6 0 2 -5 -1 -7 M-3 20Q9 13 41 20T85 20Q57 28 35 21 M139 20Q168 14 189 19T194 24Q191 23 194 21"/>'+script("С Новым годом!",0,0)+'</svg>' ;
 window.prepareLetter=function(text){
 let message=text,rows=[],i=0,j=0,offset=0,done=false,paused=true,rate=.5,normal=false,last=0,raf,elapsed=0;
-const pane=$('pages');
+const pane=document.scrollingElement||document.documentElement;
+function follow(row,final=false){
+ const r=row.getBoundingClientRect(),edge=Math.min(innerHeight,$('bar').getBoundingClientRect().top);
+ if(final)window.scrollTo(0,pane.scrollHeight);
+ else if(r.bottom>edge-42||r.top<0)window.scrollBy(0,r.bottom-edge+Math.min(132,edge*.32))
+}
+function reveal(row){row.classList.remove('waiting');row.style.visibility='visible'}
+function hold(){if(!paused&&!done&&!$('reader').hidden)$('pause').click()}
+let touchStart=0;
+$('pages').addEventListener('touchstart',e=>{touchStart=e.touches[0].clientY},{passive:true});
+$('pages').addEventListener('touchmove',e=>{if(e.touches[0].clientY>touchStart+12)hold()},{passive:true});
+window.addEventListener('wheel',e=>{if(e.deltaY<0)hold()},{passive:true});
 function fill(){
  const box=$('lines'),limit=box.clientWidth/(innerWidth<380?1.06:innerWidth<550?1.16:1.38);
  rows=[];box.replaceChildren();$('plain').replaceChildren();
@@ -160,17 +157,15 @@ function fill(){
  let svg=document.createElementNS('http://www.w3.org/2000/svg','svg');
  svg.setAttribute('viewBox','0 -12 '+limit+' 39');svg.setAttribute('class',final?'end':'');
  svg.innerHTML=script(line,final?(limit-width(line))/2+2:3,rows.length*5);
- svg.style.visibility='hidden';box.append(svg);rows.push(svg);line=''
+ svg.classList.add('waiting');svg.setAttribute('aria-label',line);box.append(svg);rows.push(svg);line=''
  }
  for(let w of p.split(' ')){if(line&&width(line+' '+w)>limit-8)row();line+=(line?' ':'')+w}
  if(line)row();rows[rows.length-1].style.marginBottom='14px'
  })
 }
 function ready(){
- if(i>=rows.length){finish();return}
- let row=rows[i];for(let p of row.children){p.len=p.getTotalLength();p.style.strokeDasharray=p.len+' '+(p.len+2);p.style.strokeDashoffset=p.len;p.style.visibility="hidden"}row.style.visibility='visible';
- let b=row.getBoundingClientRect(),box=pane.getBoundingClientRect();
- if(b.bottom>box.bottom-36||b.top<box.top)pane.scrollTop+=b.top-box.top-box.height*.32
+ if(i>=rows.length){finish();follow(rows[rows.length-1],true);return}
+ let row=rows[i];reveal(row);for(let p of row.children){p.len=p.getTotalLength();p.style.strokeDasharray=p.len+' '+(p.len+2);p.style.strokeDashoffset=p.len;p.style.visibility="hidden"}follow(row)
 }
 function tick(t){try{drawTick(t)}catch(e){window.plainLetter()}}function drawTick(t){
  if(paused||done)return;
@@ -185,9 +180,9 @@ function tick(t){try{drawTick(t)}catch(e){window.plainLetter()}}function drawTic
  $('progress').style.width=100*i/rows.length+'%';if(!done)raf=requestAnimationFrame(tick)
 }
 function finish(){
- paused=done=true;cancelAnimationFrame(raf);hide('bottom',false);hide('speed');hide('all');$('pause').textContent='Прочитать сначала';$('progress').style.width='100%';
- for(let row of rows){row.style.visibility='visible';for(let p of row.children)p.removeAttribute('style')}
-}function start(){resetEnding();pane.scrollTop=0;oldWidth=innerWidth;
+ paused=done=true;cancelAnimationFrame(raf);hide('bottom',false);hide('speed');hide('all');$('pause').textContent='Повторить анимацию';$('progress').style.width='100%';
+ for(let row of rows){reveal(row);for(let p of row.children)p.removeAttribute('style')}
+}function start(){pane.scrollTop=0;oldWidth=innerWidth;
  cancelAnimationFrame(raf);hide('front');hide('reader',false);pane.scrollTop=0;scrollTo(0,0);
  normal=done=paused=false;i=j=offset=0;hide('plain');hide('lines',false);hide('bottom');hide('speed',false);hide('all',false);$('pause').textContent='Пауза';$('font').textContent='Обычный шрифт';$('progress').style.width='0';fill();
  if(reduced){finish();return}ready();last=performance.now();raf=requestAnimationFrame(tick)
@@ -195,17 +190,17 @@ function finish(){
 $('pause').onclick=()=>{if(done){start();return}paused=!paused;$('pause').textContent=paused?'Продолжить':'Пауза';if(paused)cancelAnimationFrame(raf);else{last=performance.now();raf=requestAnimationFrame(tick)}};
 $('speed').onclick=()=>{rate=rate===1?2:rate===2?4:rate===4?.5:1;$('speed').textContent=String(rate).replace('.',',')+'×'};
 
-$('all').onclick=()=>{finish();if(!normal)$('font').click()};
+$('all').onclick=()=>{finish();};
 $('font').onclick=()=>{let ratio=pane.scrollTop/pane.scrollHeight;finish();normal=!normal;hide('lines',normal);hide('plain',!normal);$('font').textContent=normal?'Рукописный шрифт':'Обычный шрифт';pane.scrollTop=ratio*pane.scrollHeight};
 let oldWidth=innerWidth;
 addEventListener('resize',()=>{
- if($('reader').hidden||normal||!$('ending').hidden){oldWidth=innerWidth;return}
- if(Math.abs(oldWidth-innerWidth)<=30)return;
+ if($('reader').hidden||normal){oldWidth=innerWidth;return}
+ if(Math.abs(oldWidth-innerWidth)<=2){if(!done&&!paused&&rows[i])follow(rows[i]);return}
  oldWidth=innerWidth;const ratio=pane.scrollTop/pane.scrollHeight;
- if(done){fill();finish();pane.scrollTop=ratio*pane.scrollHeight;return}
+ if(done){let bottom=pane.scrollHeight-innerHeight-scrollY<12;fill();finish();pane.scrollTop=(bottom?1:ratio)*pane.scrollHeight;return}
  let count=j;for(let n=0;n<i;n++)count+=rows[n].children.length;
  fill();i=0;
- while(i<rows.length&&count>=rows[i].children.length){rows[i].style.visibility='visible';count-=rows[i++].children.length}
+ while(i<rows.length&&count>=rows[i].children.length){reveal(rows[i]);count-=rows[i++].children.length}
  j=count;ready();
  if(!done){for(let n=0;n<j;n++)rows[i].children[n].removeAttribute('style');last=performance.now()}
 });
